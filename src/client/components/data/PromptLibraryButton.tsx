@@ -16,6 +16,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
+import { usePanelPosition } from "../../utils/use-panel-position.js";
 import type { PluginSettings, Prompt } from "../../../types.js";
 import { clampTitle, DEFAULT_SETTINGS } from "../../../types.js";
 import {
@@ -81,6 +83,8 @@ const TONE = {
 
 /** 卡片操作按钮的图标（14px、currentColor，悬停由 data-tip 显示文字）。 */
 const ROW_ACTION_ICONS = {
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>',
   insert: '<path d="M3 12h12m-4-4 4 4-4 4"/><path d="M20 5v14"/>',
   overwrite: '<path d="M20 7a8 8 0 0 0-13.7-2.7L4 7"/><path d="M4 3v4h4"/><path d="M4 17a8 8 0 0 0 13.7 2.7L20 17"/><path d="M20 21v-4h-4"/>',
   view: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.4"/>',
@@ -686,6 +690,8 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
 
   const [settings] = useSettings();
   const panelId = useId();
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const panelPosition = usePanelPosition(open && settings.showComposerButton, triggerRef, settings.panelWidth, settings.panelHeight);
   const refreshController = useRef<AbortController | null>(null);
 
   // 监听 host 推送的「填充草稿」事件（AI 润色结果），填入当前聊天框
@@ -947,12 +953,12 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
       // 点击触发按钮 / 悬浮容器内部 → 不关闭（保留按钮自身的 toggle）
       if (t.closest("[data-prompt-library]")) return;
       // 编辑表单或查看弹层正在操作 → 不强关，避免误丢内容/打断查看
-      if (editing || viewing) return;
+      if (editing || viewing || deleteConfirm || template) return;
       setOpen(false);
     };
     document.addEventListener("mousedown", onDocMouseDown, true);
     return () => document.removeEventListener("mousedown", onDocMouseDown, true);
-  }, [open, editing, viewing, panelId]);
+  }, [open, editing, viewing, deleteConfirm, template, panelId]);
 
   // 查看详情「AI 优化」：对正文执行润色，成功后展示结果（可编辑/对比原稿/复制/插入/保存）
   const startViewPolish = useCallback(async () => {
@@ -1003,16 +1009,12 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
   };
 
   const panelStyle: CSSProperties = {
-    position: "absolute",
-    // 相对触发按钮水平居中
-    left: "50%",
-    transform: "translateX(-50%)",
-    bottom: "calc(100% + 4px)",
-    zIndex: 1000,
-    width: Math.max(300, Math.min(700, settings.panelWidth)),
-    maxWidth: "calc(100vw - 24px)",
-    // 固定高度：不随内容自动变化，列表在内部滚动（此前用 maxHeight 会随条目增多撑高）
-    height: `${settings.panelHeight}px`,
+    position: "fixed",
+    ...panelPosition,
+    // Keep non-modal controls below template/confirmation dialogs and tooltips.
+    zIndex: 2147483645,
+    boxSizing: "border-box",
+    minHeight: 0,
     overflow: "hidden",
     display: "flex",
     flexDirection: "column",
@@ -1026,9 +1028,10 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
   // 聊天框按钮显隐（由设置控制，默认显示；隐藏时仅移除按钮与面板，
   // 侧边栏、自动学习、# 触发等后台能力不受影响）
   const showComposerButton = settings.showComposerButton;
+  const compactPanel = (panelPosition?.width ?? settings.panelWidth) < 360;
 
   return (
-    <span data-prompt-library style={containerStyle}>
+    <span ref={triggerRef} data-prompt-library style={containerStyle}>
       <style>{`@keyframes pl-refresh-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
       <style>{`@keyframes pl-progress { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }`}</style>
       <style>{PL_BUTTON_CSS}</style>
@@ -1100,12 +1103,12 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
         </span>
       )}
 
-      {open && (
-        <>
+      {open && panelPosition && createPortal(
           <section id={panelId} role="dialog" aria-label={T("pl.title")} style={panelStyle}>
             <header
               style={{
                 display: "flex",
+                flexWrap: "wrap",
                 alignItems: "center",
                 gap: 8,
                 padding: "9px 14px 8px",
@@ -1113,26 +1116,27 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
                 flexShrink: 0,
               }}
             >
-              {/* 标题区收窄：小图标（无背景）+ 标题（条数内联），单行更紧凑 */}
-              <span
-                aria-hidden="true"
-                style={{
-                  flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  color: TONE.text,
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 5h11a3 3 0 0 1 3 3v11l-3-2-3 2V8a3 3 0 0 0-3-3H4Z" />
-                  <path d="M8 9h3M8 12h3" />
-                </svg>
+              {/* 标题与条数为一组，窄屏时操作按钮整体换行 */}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    flexShrink: 0,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: TONE.text,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 5h11a3 3 0 0 1 3 3v11l-3-2-3 2V8a3 3 0 0 0-3-3H4Z" />
+                    <path d="M8 9h3M8 12h3" />
+                  </svg>
+                </span>
+                <span style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
+                  <strong style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>{T("pl.title")}</strong>
+                  <span style={{ fontSize: 11, color: TONE.muted, whiteSpace: "nowrap" }}>{T("pl.itemCount", { n: filtered.length })}</span>
+                </span>
               </span>
-              <span style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
-                <strong style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>{T("pl.title")}</strong>
-                <span style={{ fontSize: 11, color: TONE.muted, whiteSpace: "nowrap" }}>{T("pl.itemCount", { n: filtered.length })}</span>
-              </span>
-              <span style={{ flex: 1 }} />
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginLeft: "auto" }}>
                 {/* 刷新：保留文字与图标 */}
                 <Button
                   type="button"
@@ -1208,6 +1212,7 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
                     active={tagFilter}
                     onChange={setTagFilter}
                     allLabel={T("pl.tagFilterAll")}
+                    style={{ width: "30%", minWidth: 64, maxWidth: 112 }}
                   />
                 </div>
               </div>
@@ -1564,7 +1569,7 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
                   padding: "8px 14px 12px",
                   borderTop: `1px solid ${TONE.border}`,
                 }}>
-                  <span style={{ fontSize: 11, color: viewing.aiRefined ? TONE.mint : TONE.quiet, flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, color: viewing.aiRefined ? TONE.mint : TONE.quiet, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {viewPolish.status === "loading"
                       ? T("pl.polishing")
                       : viewPolish.status === "done"
@@ -1586,18 +1591,18 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
                     </div>
                   ) : viewPolish.status === "done" ? (
                     <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                      <Button type="button" variant="ghost" size="sm" className={plBtn("ghost", "sm")} onClick={() => { navigator.clipboard.writeText(viewPolishText).catch(() => {}); }}>
-                        {T("pl.copy")}
+                      <Button type="button" variant="ghost" size="sm" className={`${plBtn("ghost", "sm")}${compactPanel ? " pl-row-act" : ""}`} aria-label={T("pl.copy")} data-tip={T("pl.copy")} icon={compactPanel ? <RowActionIcon name="copy" /> : undefined} onClick={() => { navigator.clipboard.writeText(viewPolishText).catch(() => {}); }}>
+                        {!compactPanel && T("pl.copy")}
                       </Button>
-                      <Button type="button" variant="ghost" size="sm" className={plBtn("ghost", "sm")} onClick={() => {
+                      <Button type="button" variant="ghost" size="sm" className={`${plBtn("ghost", "sm")}${compactPanel ? " pl-row-act" : ""}`} aria-label={T("pl.insert")} data-tip={T("pl.insert")} icon={compactPanel ? <RowActionIcon name="insert" /> : undefined} onClick={() => {
                         if (!viewPolishText) return;
                         inputActions.setDraft(draft && draft.trim() ? `${draft}\n\n${viewPolishText}` : viewPolishText);
                         closeView();
                       }}>
-                        {T("pl.insert")}
+                        {!compactPanel && T("pl.insert")}
                       </Button>
-                      <Button type="button" variant="primary" size="sm" className={plBtn("primary", "sm")} onClick={saveViewPolish}>
-                        {T("pl.saveToLibrary")}
+                      <Button type="button" variant="primary" size="sm" className={`${plBtn("primary", "sm")}${compactPanel ? " pl-row-act" : ""}`} aria-label={T("pl.saveToLibrary")} data-tip={T("pl.saveToLibrary")} icon={compactPanel ? <RowActionIcon name="save" /> : undefined} onClick={saveViewPolish}>
+                        {!compactPanel && T("pl.saveToLibrary")}
                       </Button>
                     </div>
                   ) : (
@@ -1618,8 +1623,8 @@ export function PromptLibraryButton(props: ButtonProps): ReactNode {
                 </div>
               </div>
             )}
-          </section>
-        </>
+          </section>,
+        document.body,
       )}
       </>
       )}

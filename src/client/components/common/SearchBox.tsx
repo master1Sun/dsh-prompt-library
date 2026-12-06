@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 词库搜索框（非实时过滤）。
  *
  * 左侧搜索图标，点击或按回车触发搜索；右侧清除图标一键清空。
@@ -125,8 +125,9 @@ export function TagFilterSelect(props: {
   active: string;
   onChange: (tag: string) => void;
   allLabel?: string;
+  style?: CSSProperties;
 }): ReactNode {
-  const { tags, active, onChange, allLabel } = props;
+  const { tags, active, onChange, allLabel, style } = props;
   const chevron = (
     <svg
       width="10"
@@ -144,7 +145,7 @@ export function TagFilterSelect(props: {
     </svg>
   );
   return (
-    <div style={{ position: "relative", width: 112, flexShrink: 0 }}>
+    <div style={{ position: "relative", width: 112, flexShrink: 0, ...style }}>
       <select
         value={active}
         onChange={(e) => onChange(e.target.value)}

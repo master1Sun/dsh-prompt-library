@@ -963,6 +963,7 @@ export function makePromptRoutes(): WebRoute[] {
       }
 
       // PUT /personas/:id {name?, enabled?, content?} — 更新人格元信息 / SOUL 正文
+      // 内置默认人格（id = 'default'）允许改写 SOUL 正文，但名称与启用状态固定。
       if (
         method === "PUT" &&
         segments[0] === "personas" &&
@@ -976,7 +977,17 @@ export function makePromptRoutes(): WebRoute[] {
           return json(res, 400, { ok: false, error: "invalid body" });
         }
         const b = raw as { name?: unknown; enabled?: unknown; content?: unknown };
-        if (id === "default") return json(res, 400, { ok: false, error: "cannot update built-in default persona" });
+        if (id === "default") {
+          if (typeof b.name === "string" || typeof b.enabled === "boolean") {
+            return json(res, 400, { ok: false, error: "cannot rename or toggle built-in default persona" });
+          }
+          if (typeof b.content !== "string") {
+            return json(res, 400, { ok: false, error: "invalid body: {content}" });
+          }
+          const updated = await updatePersonaWithContent(id, { content: b.content });
+          if (!updated) return json(res, 404, { ok: false, error: "not found" });
+          return json(res, 200, { ok: true, data: updated });
+        }
         const updated = await updatePersonaWithContent(id, {
           name: typeof b.name === "string" ? b.name : undefined,
           enabled: typeof b.enabled === "boolean" ? b.enabled : undefined,

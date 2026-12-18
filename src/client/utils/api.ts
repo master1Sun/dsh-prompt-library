@@ -423,7 +423,7 @@ export function createPersona(name: string): Promise<PersonaView> {
   return send<PersonaView>("POST", PERSONAS_BASE, { name });
 }
 
-/** 更新人格：可改名称 / 启用状态 / SOUL 正文（默认人格的名称与正文只读，更新会被 host 拒绝）。 */
+/** 更新人格：可改名称 / 启用状态 / SOUL 正文（默认人格只接受正文，名称与启用状态会被 host 拒绝）。 */
 export function updatePersona(
   id: string,
   patch: { name?: string; enabled?: boolean; content?: string },

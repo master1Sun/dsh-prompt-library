@@ -107,11 +107,30 @@ export async function createPersonaWithSoul(name: string): Promise<PersonaView> 
   return { ...recordToView(record), content };
 }
 
-/** 更新人格：可改名称/启用状态与 SOUL 正文；修改正文后失效该人格的注入缓存。 */
+/**
+ * 更新人格：可改名称/启用状态与 SOUL 正文；修改正文后失效该人格的注入缓存。
+ *
+ * 内置默认人格（id = `default`）不在 personas 表中，正文存于 meta 表；
+ * 只允许改写正文，名称与启用状态固定（传了会被忽略）。
+ */
 export async function updatePersonaWithContent(
   id: string,
   patch: { name?: string; enabled?: boolean; content?: string },
 ): Promise<PersonaView | undefined> {
+  if (id === DEFAULT_PERSONA_ID) {
+    if (patch.content === undefined) return undefined;
+    await writePersonaSoul(patch.content, null);
+    invalidateSoulCache(null);
+    return {
+      id: DEFAULT_PERSONA_ID,
+      name: "默认人格",
+      enabled: true,
+      createdAt: 0,
+      updatedAt: 0,
+      isDefault: true,
+      content: await readPersonaSoul(null),
+    };
+  }
   const record = getPersona(id);
   if (!record) return undefined;
   if (patch.content !== undefined) {

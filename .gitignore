@@ -6,3 +6,6 @@ debug.log
 /.workbuddy
 *.tmp.html
 *.tmp.*
+
+# 验证 bundle（端到端测试的临时产物）
+.verify-bundle.mjs

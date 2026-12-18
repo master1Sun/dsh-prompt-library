@@ -323,7 +323,10 @@ export function PersonaManagerModal({ open, onClose, t, container }: Props): Rea
     setBusy(true);
     setError(null);
     try {
-      const updated = await apiUpdatePersona(p.id, { name, content: editContent });
+      // 默认人格只提交正文（host 不接受其名称/启用状态变更）。
+      const updated = p.isDefault
+        ? await apiUpdatePersona(p.id, { content: editContent })
+        : await apiUpdatePersona(p.id, { name, content: editContent });
       setNames((prev) => ({ ...prev, [updated.id]: updated.name }));
       await refresh();
       notifyDataChanged();
@@ -1268,7 +1271,8 @@ export function PersonaManagerModal({ open, onClose, t, container }: Props): Rea
       {(() => {
         const editP = personas.find((x) => x.id === editingId);
         if (editP) {
-          const editDisabled = busy || editP.isDefault;
+          // 默认人格允许改写 SOUL 正文；名称与启用状态固定，故仅禁用名称输入。
+          const editDisabled = busy;
           const editName = editP.isDefault ? editP.name : (names[editP.id] ?? editP.name);
           return createPortal(
             <div
@@ -1306,7 +1310,7 @@ export function PersonaManagerModal({ open, onClose, t, container }: Props): Rea
                     <input
                       value={names[editP.id] ?? editP.name}
                       onChange={(e) => setNames((prev) => ({ ...prev, [editP.id]: e.target.value }))}
-                      disabled={editDisabled}
+                      disabled={editDisabled || editP.isDefault}
                       placeholder={t("pl.personas.namePlaceholder")}
                       maxLength={25}
                       style={inputStyle}
